@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f5130">
+<title>Informe Lobo</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="top">
+  <button class="iconbtn" id="back" aria-label="Volver" style="display:none">←</button>
+  <h1 id="ttl"></h1>
+  <button class="iconbtn" id="menuDel" aria-label="Borrar informe" style="display:none">🗑</button>
+</header>
+<main>
+  <section class="view on" id="v-home">
+    <h2 class="sec" style="margin-top:4px">Nuevo informe</h2>
+    <button class="typecard" id="bNew"><img src="icon.svg" alt=""><span><b>Daños por lobo</b><small>Informe sobre daños a la ganadería</small></span></button>
+    <h2 class="sec">Informes guardados</h2>
+    <div id="list"></div>
+    <p class="ver" id="ver"></p>
+  </section>
+  <section class="view" id="v-form"><form id="frm" autocomplete="off" onsubmit="return false"></form></section>
+  <section class="view" id="v-prev">
+    <p class="warn" id="pvWarn"></p>
+    <img id="pv" alt="Vista previa del informe">
+    <p class="hint">Formato A4 vertical. Pulsa «Compartir» para crear el PDF, enviarlo o pasarlo por código QR.</p>
+  </section>
+</main>
+<div class="bar" id="barForm"><button class="btn" id="bSave">💾 Guardar</button><button class="btn p" id="bPrev">Vista previa →</button></div>
+<div class="bar" id="barPrev"><button class="btn" id="bPrint">🖨 Imprimir</button><button class="btn p" id="bShare">📤 Compartir</button></div>
+
+<div class="modal" id="mShare"><div class="sheet">
+  <h3>Compartir informe</h3>
+  <button class="opt" id="oPDF"><span class="ic">📄</span><span><b>Crear PDF</b><small>Guarda el informe en PDF (A4) en el móvil</small></span></button>
+  <button class="opt" id="oSend"><span class="ic">✉️</span><span><b>Enviar PDF</b><small>Telegram, correo, WhatsApp…</small></span></button>
+  <button class="opt" id="oQR"><span class="ic">📱</span><span><b>Código QR</b><small>El otro móvil lo escanea, ve el informe y puede guardarlo en PDF</small></span></button>
+  <button class="btn" id="oCancel">Cancelar</button>
+</div></div>
+<div class="full" id="mQR">
+  <b style="font-size:18px">Escanea este código con el otro móvil</b>
+  <p>Apunta con la cámara y pulsa el enlace: verá el informe y podrá guardarlo en PDF. No necesita tener la app.</p>
+  <canvas id="qrCv"></canvas>
+  <p id="qrInfo"></p>
+  <p class="warn" id="qrWarn"></p>
+  <button class="btn p" id="qrClose">Cerrar</button>
+</div>
+<img id="printImg" alt="">
+<div class="toast" id="toast"></div>
+
+<script src="impreso.js"></script>
+<script src="comun.js"></script>
+<script src="qr.js"></script>
+<script>
+/* ================= ALMACENAMIENTO ================= */
+const KEY='informesLobo_v1'; // no cambiar: aquí están los informes guardados
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const store=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));return true}catch(e){alert('No se pudo guardar (memoria llena). Borra informes antiguos.');return false}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const today=()=>{const d=new Date();return`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const titulo=d=>d.reclamante||d.paraje||d.termino||'(sin datos)';
+
+/* ================= NAVEGACIÓN ================= */
+let cur=null,dirty=false; // cur={id,data,updated}
+function show(v){
+  for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v);
+  $('#back').style.display=v==='home'?'none':'';
+  $('#menuDel').style.display=v==='form'&&load().some(r=>r.id===cur.id)?'':'none';
+  $('#barForm').style.display=v==='form'?'flex':'none';$('#barPrev').style.display=v==='prev'?'flex':'none';
+  if(v==='home')$('#ttl').innerHTML='<img class="brandic" src="icon.svg" alt="">Informe Lobo';else $('#ttl').textContent=v==='form'?'Daños por lobo':'Vista previa';
+  scrollTo(0,0);if(v==='form')requestAnimationFrame(pintaFirmas);
+}
+function route(){
+  const h=location.hash.slice(1);$('#mShare').classList.remove('on');$('#mQR').classList.remove('on');
+  if(h==='prev'&&cur){vistaPrevia();show('prev')}
+  else if(h==='form'&&cur){if(!$('#frm').innerHTML)buildForm();show('form')}
+  else{if(cur&&dirty)saveCur(true);cur=null;dirty=false;$('#frm').innerHTML='';renderHome();show('home')}
+}
+addEventListener('hashchange',route);
+$('#back').onclick=()=>history.back();
+// Si el móvil cierra la app a medias, no se pierde lo escrito
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cur&&dirty)saveCur(true)});
+
+function renderHome(){
+  const L=load().sort((a,b)=>b.updated-a.updated);
+  $('#list').innerHTML=L.length?L.map(r=>`<div class="rec"><button class="info" data-open="${r.id}"><b>${esc(titulo(r.data))}</b><small>${esc([r.data.termino,fmtDate(r.data.dSiniestro)||'sin fecha'].filter(Boolean).join(' · '))}</small></button>
+    <button class="ac" data-dup="${r.id}" aria-label="Duplicar">⧉</button><button class="ac" data-pv="${r.id}" aria-label="Ver">👁</button><button class="ac del" data-del="${r.id}" aria-label="Borrar">🗑</button></div>`).join(''):'<p class="empty">Todavía no hay informes guardados.</p>';
+}
+const firmaHoy=d=>{const n=new Date();d.fDia=String(n.getDate());d.fMes=MESES[n.getMonth()];d.fAnio=String(n.getFullYear())};
+$('#bNew').onclick=()=>{
+  const d={},last=load().sort((a,b)=>b.updated-a.updated)[0]?.data;
+  if(last)for(const f of FIELDS)if(f.s&&last[f.k])d[f.k]=last[f.k];
+  firmaHoy(d);abre({id:uid(),data:d},'form',false);
+};
+function abre(r,v,mod){cur=r;dirty=mod;buildForm();location.hash=v}
+$('#list').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const{open,dup,pv,del}=b.dataset,L=load(),r=L.find(x=>x.id===(open||dup||pv||del));if(!r)return;
+  if(del){if(confirm(`¿Borrar este informe?\n\n${titulo(r.data)} · ${fmtDate(r.data.dSiniestro)||'sin fecha'}\n\nNo se puede deshacer.`)){store(L.filter(x=>x!==r));renderHome();toast('Informe borrado')}}
+  else if(dup){const d={...r.data};for(const[k]of SIGS)delete d[k];delete d.sigT;firmaHoy(d);abre({id:uid(),data:d},'form',true);toast('Copia creada, sin firmas')}
+  else abre(r,pv?'prev':'form',false);
+};
+
+/* ================= FORMULARIO ================= */
+function campo(f,d){
+  const v=esc(d[f.k]),id='f_'+f.k,c=`fld ${f.w||''}`,lab=`<label for="${id}">${f.l}</label>`;
+  if(f.o)return`<div class="fld" role="group" aria-label="${f.l}"><span class="lb">${f.l}</span><div class="ops">${f.o.map(([t],i)=>`<button type="button" data-k="${f.k}" data-i="${i}">${t}</button>`).join('')}</div></div>`;
+  if(f.t==='area')return`<div class="${c}">${lab}<textarea id="${id}" name="${f.k}" autocapitalize="sentences">${v}</textarea></div>`;
+  if(f.t==='mes')return`<div class="${c}">${lab}<select id="${id}" name="${f.k}">${MESES.map(m=>`<option ${d[f.k]===m?'selected':''}>${m}</option>`).join('')}</select></div>`;
+  const inp=`<input id="${id}" name="${f.k}" type="${f.t||'text'}" value="${v}" ${f.im?`inputmode="${f.im}"`:''} autocapitalize="${f.cap||'sentences'}">`;
+  if(f.opts)return`<div class="${c}">${lab}<div class="row">${inp}<select class="pick" data-pick="${f.k}" aria-label="Elegir ${f.l}"><option value="">▼</option>${f.opts.map(o=>`<option>${o}</option>`).join('')}</select></div></div>`;
+  if(f.t==='time')return`<div class="${c}">${lab}<div class="row">${inp}<button type="button" class="now" data-now="${f.k}" data-dk="${f.dk}">Ahora</button></div></div>`;
+  return`<div class="${c}">${lab}${inp}</div>`;
+}
+function buildForm(){
+  const d=cur.data;
+  $('#frm').innerHTML=FORM.map(s=>`<fieldset>${s.t?`<legend>${s.t}</legend>`:''}`+(s.table?ROWS.slice(1).map((_,r)=>
+    `<details ${r===0||COLS.some((c,i)=>d[`g${r}${i}`])?'open':''}><summary>Fila ${r+1} <span data-res="${r}"></span></summary><div class="grid">${COLS.map((c,i)=>campo({k:`g${r}${i}`,l:c[0],w:c[3],opts:i?null:GANADO},d)).join('')}</div></details>`).join('')
+    :`<div class="grid">${s.f.map(f=>campo(f,d)).join('')}</div>`)+'</fieldset>').join('')
+    +`<fieldset><legend>Firmas · El personal de la Consejería</legend><div class="grid">${SIGS.map(([k,l])=>`<div class="sig fld"><div class="lbl"><span>${l}</span><button type="button" data-clr="${k}">Borrar firma</button></div><canvas data-sig="${k}" aria-label="${l}: firmar con el dedo"></canvas></div>`).join('')}</div></fieldset>`;
+  marca();document.querySelectorAll('canvas[data-sig]').forEach(initFirma);
+}
+function marca(){
+  for(const b of document.querySelectorAll('.ops button')){const f=FIELDS.find(f=>f.k===b.dataset.k),v=cur.data[f.k],i=+b.dataset.i;b.setAttribute('aria-pressed',f.t==='one'?v===i:!!((v>>i)&1))}
+  for(const s of document.querySelectorAll('[data-res]')){const r=s.dataset.res;s.textContent=[cur.data[`g${r}1`],cur.data[`g${r}0`]].filter(Boolean).join(' ')}
+}
+const pon=(k,v)=>{const e=$('#f_'+k);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
+$('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=el.value;dirty=true;if(/^g\d\d$/.test(el.name))marca()});
+$('#frm').addEventListener('change',e=>{const p=e.target;if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
+$('#frm').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr}=b.dataset;
+  if(k){const f=FIELDS.find(f=>f.k===k);if(f.t==='one'){if(d[k]===+i)delete d[k];else d[k]=+i}else d[k]=(d[k]||0)^(1<<i);dirty=true;marca()}
+  else if(now){const n=new Date();pon(now,`${pad(n.getHours())}:${pad(n.getMinutes())}`);pon(dk,today())}
+  else if(clr&&d[clr]){delete d[clr];dirty=true;pintaFirmas()}
+});
+
+/* ---- Firma táctil: se guardan los trazos (ancho del recuadro = 1000), no una imagen ---- */
+const DPR=Math.max(2,devicePixelRatio||1);
+function pintaFirma(cv){
+  const r=cv.getBoundingClientRect();if(!r.width)return;cv.width=Math.round(r.width*DPR);cv.height=Math.round(r.height*DPR);
+  const x=cv.getContext('2d'),e=cv.width/1000;x.scale(e,e);x.lineCap=x.lineJoin='round';x.strokeStyle=INK;x.lineWidth=2.4*DPR/e;
+  for(const s of cur?.data[cv.dataset.sig]?.s||[])trazo(x,s);
+}
+const pintaFirmas=()=>document.querySelectorAll('canvas[data-sig]').forEach(pintaFirma);
+addEventListener('resize',()=>{if($('#v-form').classList.contains('on'))pintaFirmas()});
+function initFirma(cv){
+  const k=cv.dataset.sig,stop=e=>{if(e.cancelable)e.preventDefault()};let st=null,id=null;
+  cv.addEventListener('touchstart',stop,{passive:false});cv.addEventListener('touchmove',stop,{passive:false});
+  const punto=e=>{const b=cv.getBoundingClientRect(),q=v=>Math.round(v/b.width*1000),lim=(v,m)=>Math.max(0,Math.min(m,v));
+    return[lim(q(e.clientX-b.left),1000),lim(q(e.clientY-b.top),q(b.height))]};
+  cv.addEventListener('pointerdown',e=>{if(st||e.button>0)return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}
+    id=e.pointerId;st=punto(e);(cur.data[k]??={s:[]}).s.push(st);dirty=true;trazo(cv.getContext('2d'),st)});
+  cv.addEventListener('pointermove',e=>{if(!st||e.pointerId!==id)return;const c=e.getCoalescedEvents?.()||[],x=cv.getContext('2d');
+    for(const ev of c.length?c:[e]){const[a,b]=punto(ev),n=st.length,px=st[n-2],py=st[n-1];if(Math.hypot(a-px,b-py)<3)continue;st.push(a,b);trazo(x,[px,py,a,b])}});
+  const fin=e=>{if(st&&e.pointerId===id){st=null;cur.data.sigT=Date.now()}};
+  cv.addEventListener('pointerup',fin);cv.addEventListener('pointercancel',fin);
+}
+
+/* ---- Guardar ---- */
+function saveCur(silent){
+  cur.updated=Date.now();const a=load(),i=a.findIndex(r=>r.id===cur.id);if(i>=0)a[i]=cur;else a.push(cur);
+  if(!store(a))return false;dirty=false;if(!silent)toast('Informe guardado ✔');if(location.hash==='#form')$('#menuDel').style.display='';return true;
+}
+$('#bSave').onclick=()=>saveCur();
+$('#bPrev').onclick=()=>{saveCur(true);location.hash='prev'};
+$('#menuDel').onclick=()=>{if(!confirm('¿Borrar este informe? No se puede deshacer.'))return;
+  store(load().filter(r=>r.id!==cur.id));dirty=false;toast('Informe borrado');location.hash=''};
+
+/* ================= VISTA PREVIA / IMPRIMIR / COMPARTIR ================= */
+async function vistaPrevia(){
+  $('#pv').removeAttribute('src');const{cv,largos}=await dibujar(cur.data),u=cv.toDataURL('image/png');$('#pv').src=$('#printImg').src=u;
+  $('#pvWarn').textContent=largos.length?'⚠ El texto no cabe entero en el impreso: '+largos.join(', ')+'. Vuelve atrás y acórtalo.':'';
+}
+$('#bPrint').onclick=async()=>{await $('#printImg').decode().catch(()=>{});print()};
+const cierra=()=>$('#mShare').classList.remove('on');
+$('#bShare').onclick=()=>$('#mShare').classList.add('on');
+$('#oCancel').onclick=cierra;$('#mShare').onclick=e=>{if(e.target.id==='mShare')cierra()};
+$('#oPDF').onclick=()=>{cierra();download(archivoPDF(cur.data));toast('PDF guardado en Descargas')};
+$('#oSend').onclick=async()=>{cierra();const f=archivoPDF(cur.data);
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],title:f.name})}catch(e){if(e.name!=='AbortError'){download(f);toast('No se pudo enviar: PDF en Descargas')}}}
+  else{download(f);alert('Este navegador no permite enviar archivos directamente. El PDF se ha guardado en Descargas: adjúntalo desde allí.')}};
+async function creaQR(d){
+  const base=new TextEncoder().encode(new URL('parte.html',location.href.split('#')[0]).href+'#v=');let q=null;
+  // Simplifica las firmas lo justo para que el código sea fácil de leer
+  for(const eps of[.7,1,1.5,2]){try{q={...QR(base,await empaquetar(d,eps)),firmas:true}}catch(e){}if(q&&q.version<=25)break}
+  return q||{...QR(base,await empaquetar(d,null)),firmas:false};
+}
+$('#oQR').onclick=async()=>{
+  cierra();let q;try{q=await creaQR(cur.data)}catch(e){alert('El informe tiene demasiado texto para un código QR. Envíalo en PDF.');return}
+  drawQR($('#qrCv'),q);$('#qrInfo').textContent=[titulo(cur.data),cur.data.termino,fmtDate(cur.data.dSiniestro)].filter(Boolean).join(' · ');
+  $('#qrWarn').textContent=[!q.firmas&&'⚠ Las firmas no caben en el código: el informe se verá sin firmas. Para enviarlo firmado usa el PDF.',
+    (location.protocol==='file:'||/^(localhost|127\.|\[::1\])/.test(location.host))&&'⚠ La app está abierta solo en este equipo: el otro móvil no podrá abrir el enlace hasta que esté publicada en internet.'].filter(Boolean).join(' ');
+  $('#mQR').classList.add('on');try{bloqueo=await navigator.wakeLock?.request('screen')}catch(e){}
+};
+let bloqueo=null;
+$('#qrClose').onclick=()=>{$('#mQR').classList.remove('on');bloqueo?.release();bloqueo=null};
+
+/* ================= ARRANQUE ================= */
+$('#ver').innerHTML=`Informe Lobo · ${APP_VER}<br>Creado por el Agente Medioambiental JCYL EAM0248`;
+if(location.hash)history.replaceState(null,'',location.pathname);
+route();
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
