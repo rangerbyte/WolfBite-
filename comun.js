@@ -78,8 +78,8 @@ const FORM=[
 const COLS=[['Tipo de ganado',107,363,'h'],['N.º de cabezas afectadas',363,519,'h'],['Identificación (n.º de crotal)',519,773,''],['Edad',773,871,'t'],['Aptitud',871,1086,'t'],['Raza',1086,1247,'t'],['Daño ocasionado: muertas/heridas (describir las lesiones)',1247,1533,'']];
 const ROWS=[1454,1502,1550,1599,1647];
 const GANADO=['Vacuno','Ovino','Caprino','Equino','Porcino','Gallináceas'];
-// Las dos firmas, a ambos lados de «El personal de la Consejería», sobre la línea de «Fdo.»
-const SIGS=[['sigA','Firma 1',[360,1962,718,2068]],['sigB','Firma 2',[984,1962,1342,2068]]];
+// Las dos firmas, en los huecos libres a izquierda y derecha de «El personal de la Consejería» y «Fdo.»
+const SIGS=[['sigA','Firma 1',[112,1900,458,2078]],['sigB','Firma 2',[1264,1900,1530,2078]]];
 const FIELDS=FORM.flatMap(s=>s.table?ROWS.slice(1).flatMap((_,r)=>COLS.map((c,i)=>({k:`g${r}${i}`,l:`${c[0]} (fila ${r+1})`,cell:[c[1],ROWS[r],c[2],ROWS[r+1]]}))):s.f);
 
 /* ================= UTILIDADES ================= */
