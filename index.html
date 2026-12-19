@@ -75,7 +75,7 @@ function show(v){
   scrollTo(0,0);if(v==='form')requestAnimationFrame(pintaFirmas);
 }
 function route(){
-  const h=location.hash.slice(1);$('#mShare').classList.remove('on');$('#mQR').classList.remove('on');
+  gpsPara?.();const h=location.hash.slice(1);$('#mShare').classList.remove('on');$('#mQR').classList.remove('on');
   if(h==='prev'&&cur){vistaPrevia();show('prev')}
   else if(h==='form'&&cur){if(!$('#frm').innerHTML)buildForm();show('form')}
   else{if(cur&&dirty)saveCur(true);cur=null;dirty=false;$('#frm').innerHTML='';renderHome();show('home')}
@@ -105,7 +105,9 @@ $('#list').onclick=e=>{
 };
 
 /* ================= FORMULARIO ================= */
+const GPS_TXT='📍 Tomar coordenadas con el GPS';
 function campo(f,d){
+  if(f.gps)return`<div class="fld"><button type="button" class="gps" data-gps="1">${GPS_TXT}</button><p class="gpsinfo" id="gpsInfo" role="status"></p></div>`+campo({...f,gps:0},d);
   const v=esc(d[f.k]),id='f_'+f.k,c=`fld ${f.w||''}`,lab=`<label for="${id}">${f.l}</label>`;
   if(f.o)return`<div class="fld" role="group" aria-label="${f.l}"><span class="lb">${f.l}</span><div class="ops">${f.o.map(([t],i)=>`<button type="button" data-k="${f.k}" data-i="${i}">${t}</button>`).join('')}</div></div>`;
   if(f.t==='area')return`<div class="${c}">${lab}<textarea id="${id}" name="${f.k}" autocapitalize="sentences">${v}</textarea></div>`;
@@ -119,8 +121,8 @@ function buildForm(){
   const d=cur.data;
   $('#frm').innerHTML=FORM.map(s=>`<fieldset>${s.t?`<legend>${s.t}</legend>`:''}`+(s.table?ROWS.slice(1).map((_,r)=>
     `<details ${r===0||COLS.some((c,i)=>d[`g${r}${i}`])?'open':''}><summary>Fila ${r+1} <span data-res="${r}"></span></summary><div class="grid">${COLS.map((c,i)=>campo({k:`g${r}${i}`,l:c[0],w:c[3],opts:i?null:GANADO},d)).join('')}</div></details>`).join('')
-    :`<div class="grid">${s.f.map(f=>campo(f,d)).join('')}</div>`)+'</fieldset>').join('')
-    +`<fieldset><legend>Firmas · El personal de la Consejería</legend><div class="grid">${SIGS.map(([k,l])=>`<div class="sig fld"><div class="lbl"><span>${l}</span><button type="button" data-clr="${k}">Borrar firma</button></div><canvas data-sig="${k}" aria-label="${l}: firmar con el dedo"></canvas></div>`).join('')}</div></fieldset>`;
+    :`<div class="grid">${s.f.filter(f=>f.fdo==null).map(f=>campo(f,d)).join('')}</div>`)+'</fieldset>').join('')
+    +`<fieldset><legend>Firmas · El personal de la Consejería</legend><div class="grid">${SIGS.map(([k,l,n])=>`<div class="sig fld"><div class="lbl"><span>${l}</span><button type="button" data-clr="${k}">Borrar firma</button></div><canvas data-sig="${k}" aria-label="${l}: firmar con el dedo"></canvas></div>${campo(FIELDS.find(f=>f.k===n),d)}`).join('')}</div></fieldset>`;
   marca();document.querySelectorAll('canvas[data-sig]').forEach(initFirma);
 }
 function marca(){
@@ -128,14 +130,39 @@ function marca(){
   for(const s of document.querySelectorAll('[data-res]')){const r=s.dataset.res;s.textContent=[cur.data[`g${r}1`],cur.data[`g${r}0`]].filter(Boolean).join(' ')}
 }
 const pon=(k,v)=>{const e=$('#f_'+k);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
-$('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=el.value;dirty=true;if(/^g\d\d$/.test(el.name))marca()});
+$('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=el.value;dirty=true;if(/^g\d\d$/.test(el.name))marca();if(el.name==='huso')cambiaHuso()});
 $('#frm').addEventListener('change',e=>{const p=e.target;if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
 $('#frm').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr}=b.dataset;
+  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr,gps}=b.dataset;
   if(k){const f=FIELDS.find(f=>f.k===k);if(f.t==='one'){if(d[k]===+i)delete d[k];else d[k]=+i}else d[k]=(d[k]||0)^(1<<i);dirty=true;marca()}
   else if(now){const n=new Date();pon(now,`${pad(n.getHours())}:${pad(n.getMinutes())}`);pon(dk,today())}
+  else if(gps)tomaGPS(b);
   else if(clr&&d[clr]){delete d[clr];dirty=true;pintaFirmas()}
 });
+
+/* ---- GPS: escucha hasta tener buena precisión (o 20 s) y se queda con la mejor lectura ---- */
+let gpsPara=null,gpsPos=null; // gpsPos: última posición puesta, por si luego se cambia el huso
+function ponUTM(c,huso){const u=aUTM(c.latitude,c.longitude,huso),x=String(Math.round(u.x)),y=String(Math.round(u.y));pon('utmx',x);pon('utmy',y);gpsPos={r:cur,c,x,y}}
+function cambiaHuso(){const g=gpsPos,h=+cur.data.huso;if(g&&g.r===cur&&h>=28&&h<=31&&cur.data.utmx===g.x&&cur.data.utmy===g.y)ponUTM(g.c,h)}
+function tomaGPS(b){
+  const info=$('#gpsInfo');if(gpsPara){gpsPara(true);return}
+  if(!navigator.geolocation||!isSecureContext){info.textContent='⚠ El GPS no está disponible: la app tiene que abrirse desde una dirección https.';return}
+  let mejor=null,error=0;
+  const id=navigator.geolocation.watchPosition(p=>{
+    if(!mejor||p.coords.accuracy<mejor.accuracy)mejor=p.coords;
+    info.textContent=`Precisión actual: ±${Math.ceil(mejor.accuracy)} m. Mejorando…`;b.textContent='✔ Usar esta posición';
+    if(mejor.accuracy<=5)gpsPara?.(true);
+  },e=>{if(e.code===1||!mejor){error=e.code;gpsPara?.(true)}},{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+  const reloj=setInterval(()=>{if(mejor&&Date.now()-ini>20000)gpsPara?.(true)},1000),ini=Date.now();
+  gpsPara=usar=>{
+    navigator.geolocation.clearWatch(id);clearInterval(reloj);gpsPara=null;b.textContent=GPS_TXT;info.textContent='';if(!usar)return;
+    if(!mejor){info.textContent=error===1?'⚠ No hay permiso de ubicación. Actívalo para esta página en los ajustes del móvil.':error?'⚠ No se pudo obtener la posición. Comprueba que la ubicación está activada e inténtalo a cielo abierto.':'';return}
+    const huso=Math.floor((mejor.longitude+180)/6)+1,m=Math.ceil(mejor.accuracy);
+    gpsPos=null;if(cur.data.datum!=='WGS84')pon('datum','ETRS89');pon('huso',String(huso));ponUTM(mejor,huso);
+    info.textContent=m>30?`⚠ Poca precisión: ±${m} m. Repítelo a cielo abierto o revisa las coordenadas.`:`Coordenadas tomadas con una precisión de ±${m} m.`;
+  };
+  b.textContent='✕ Cancelar';info.textContent='Buscando satélites…';
+}
 
 /* ---- Firma táctil: se guardan los trazos (ancho del recuadro = 1000), no una imagen ---- */
 const DPR=Math.max(2,devicePixelRatio||1);

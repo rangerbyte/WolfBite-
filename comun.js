@@ -1,6 +1,6 @@
 /* Informe Lobo: definición del impreso, dibujo, PDF y paquete del QR.
    Lo usan index.html (la app) y parte.html (lo que ve quien escanea el QR). */
-const APP_VER='V.1.0';
+const APP_VER='V.1.1';
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const PROVINCIAS=['Ávila','Burgos','León','Palencia','Salamanca','Segovia','Soria','Valladolid','Zamora'];
 
@@ -24,7 +24,7 @@ const FORM=[
     {k:'localidad',l:'Localidad',at:[890,404,1528]},
     {k:'termino',l:'Término municipal',at:[301,451,768]},
     {k:'provincia',l:'Provincia',s:1,opts:PROVINCIAS,at:[886,452,1528]},
-    {k:'datum',l:'Datum',w:'h',s:1,opts:['ETRS89','WGS84','ED50'],at:[198,500,458]},
+    {k:'datum',l:'Datum',gps:1,w:'h',s:1,opts:['ETRS89','WGS84','ED50'],at:[198,500,458]},
     {k:'huso',l:'Huso',w:'h',s:1,opts:['29','30'],at:[538,501,768]},
     {k:'utmx',l:'UTMX',w:'h',im:'decimal',at:[863,501,1122]},
     {k:'utmy',l:'UTMY',w:'h',im:'decimal',at:[1214,501,1528]},
@@ -78,8 +78,9 @@ const FORM=[
 const COLS=[['Tipo de ganado',107,363,'h'],['N.º de cabezas afectadas',363,519,'h'],['Identificación (n.º de crotal)',519,773,''],['Edad',773,871,'t'],['Aptitud',871,1086,'t'],['Raza',1086,1247,'t'],['Daño ocasionado: muertas/heridas (describir las lesiones)',1247,1533,'']];
 const ROWS=[1454,1502,1550,1599,1647];
 const GANADO=['Vacuno','Ovino','Caprino','Equino','Porcino','Gallináceas'];
-// Las dos firmas, en los huecos libres a izquierda y derecha de «El personal de la Consejería» y «Fdo.»
-const SIGS=[['sigA','Firma 1',[112,1900,458,2078]],['sigB','Firma 2',[1264,1900,1530,2078]]];
+// Las dos firmas, cada una con el campo de su nombre. Se dibujan justo encima del nombre, en la línea «Fdo.»
+const SIGS=[['sigA','Firma 1','fdoA'],['sigB','Firma 2','fdoB']];
+const FDO={y:2062,uno:[546,1234],dos:[[546,880],[900,1234]],firma:[1962,2044]}; // firma = [y superior, y inferior]
 const FIELDS=FORM.flatMap(s=>s.table?ROWS.slice(1).flatMap((_,r)=>COLS.map((c,i)=>({k:`g${r}${i}`,l:`${c[0]} (fila ${r+1})`,cell:[c[1],ROWS[r],c[2],ROWS[r+1]]}))):s.f);
 
 /* ================= UTILIDADES ================= */
@@ -89,6 +90,16 @@ const pad=n=>String(n).padStart(2,'0');
 const fmtDate=v=>{if(!v)return'';const[y,m,d]=String(v).split('-');return`${d}/${m}/${y}`};
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2200)}
 const download=f=>{const a=document.createElement('a'),u=URL.createObjectURL(f);a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)};
+
+// Grados (WGS84, equivalente a ETRS89 a estos efectos) → UTM en metros, hemisferio norte. Serie de Krüger, error < 1 mm
+function aUTM(lat,lon,huso){
+  const G=Math.PI/180,f=1/298.257222101,n=f/(2-f),e=2*Math.sqrt(n)/(1+n),A=6378137/(1+n)*(1+n*n/4+n**4/64);
+  const s=Math.sin(lat*G),l=(lon-(huso*6-183))*G,t=Math.sinh(Math.atanh(s)-e*Math.atanh(e*s));
+  const xi=Math.atan2(t,Math.cos(l)),et=Math.atanh(Math.sin(l)/Math.hypot(1,t));
+  const al=[n/2-2*n*n/3+5*n**3/16,13*n*n/48-3*n**3/5,61*n**3/240];let x=et,y=xi;
+  al.forEach((a,i)=>{const m=2*(i+1);x+=a*Math.cos(m*xi)*Math.sinh(m*et);y+=a*Math.sin(m*xi)*Math.cosh(m*et)});
+  return{x:500000+.9996*A*x,y:.9996*A*y};
+}
 
 /* ================= COMPOSICIÓN (la misma para pantalla y PDF) ================= */
 const PW=1654,PH=2339,INK='#0b2a8a';
@@ -131,12 +142,13 @@ function componer(d){
     else if(f.area)bloque(v,...f.area,0,f.l);
     else if(f.cell)bloque(v,f.cell[0]+6,f.cell[1]+3,f.cell[2]-6,f.cell[3]-3,0,1,f.l);
   }
-  // Nombres en «Fdo.»: repartidos si hay dos, centrado si solo hay uno
-  const a=d.fdoA,b=d.fdoB;
-  if(a&&b){linea(a,[546,2062,880],1,'Nombre 1');linea(b,[900,2062,1234],1,'Nombre 2')}else if(a||b)linea(a||b,[546,2062,1234],1,'Nombre');
-  for(const[k,,z]of SIGS){const st=d[k]?.s;if(!st?.length)continue;
+  // «Fdo.»: cada firma encima de su nombre. Repartidos si hay dos firmantes, centrado si solo hay uno
+  const dos=SIGS.every(([k,,n])=>d[k]?.s?.length||String(d[n]??'').trim());
+  for(const[j,[k,,n]]of SIGS.entries()){const[zx0,zx1]=dos?FDO.dos[j]:FDO.uno,z=[zx0,FDO.firma[0],zx1,FDO.firma[1]];
+    linea(d[n],[zx0,FDO.y,zx1],1,'Nombre '+(j+1));
+    const st=d[k]?.s;if(!st?.length)continue;
     let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of st)for(let i=0;i<p.length;i+=2){x0=Math.min(x0,p[i]);x1=Math.max(x1,p[i]);y0=Math.min(y0,p[i+1]);y1=Math.max(y1,p[i+1])}
-    const e=Math.min((z[2]-z[0])/1000,(z[2]-z[0])/(x1-x0||1),(z[3]-z[1])/(y1-y0||1));
+    const e=Math.min(.334,(z[2]-z[0])/(x1-x0||1),(z[3]-z[1])/(y1-y0||1));
     const ox=(z[0]+z[2])/2-(x0+x1)/2*e,oy=(z[1]+z[3])/2-(y0+y1)/2*e;
     for(const p of st)ops.push({p:p.map((v,i)=>v*e+(i&1?oy:ox)),lw:2.8})}
   return{ops,largos};
