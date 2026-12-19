@@ -1,5 +1,5 @@
 // Permite usar la app sin cobertura. Subir el número de versión al cambiar cualquier archivo.
-const PRE = 'informelobo-', C = PRE + 'v1.5';
+const PRE = 'informelobo-', C = PRE + 'v1.6';
 // El lector de crotales pesa 7 MB y va aparte: así no se vuelve a descargar con cada versión (lo guarda crotal.js)
 const LECTOR = PRE + 'lector-7';
 const FILES = ['./', './index.html', './parte.html', './estilo.css', './impreso.js', './comun.js', './qr.js', './municipios.js', './crotal.js', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
