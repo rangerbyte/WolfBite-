@@ -1,6 +1,6 @@
 /* Informe Lobo: definición del impreso, dibujo, PDF y paquete del QR.
    Lo usan index.html (la app) y parte.html (lo que ve quien escanea el QR). */
-const APP_VER='V.1.1';
+const APP_VER='V.1.2';
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const PROVINCIAS=['Ávila','Burgos','León','Palencia','Salamanca','Segovia','Soria','Valladolid','Zamora'];
 
@@ -22,7 +22,7 @@ const FORM=[
     {k:'hSiniestro',l:'Hora',t:'time',w:'h',dk:'dSiniestro'},
     {k:'paraje',l:'Paraje',at:[198,403,768]},
     {k:'localidad',l:'Localidad',at:[890,404,1528]},
-    {k:'termino',l:'Término municipal',at:[301,451,768]},
+    {k:'termino',l:'Término municipal',mun:1,at:[301,451,768]},
     {k:'provincia',l:'Provincia',s:1,opts:PROVINCIAS,at:[886,452,1528]},
     {k:'datum',l:'Datum',gps:1,w:'h',s:1,opts:['ETRS89','WGS84','ED50'],at:[198,500,458]},
     {k:'huso',l:'Huso',w:'h',s:1,opts:['29','30'],at:[538,501,768]},
