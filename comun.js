@@ -1,6 +1,6 @@
 /* Informe Lobo: definición del impreso, dibujo, PDF y paquete del QR.
    Lo usan index.html (la app) y parte.html (lo que ve quien escanea el QR). */
-const APP_VER='V.1.2';
+const APP_VER='V.1.3';
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const PROVINCIAS=['Ávila','Burgos','León','Palencia','Salamanca','Segovia','Soria','Valladolid','Zamora'];
 

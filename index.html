@@ -41,6 +41,10 @@
   <button class="opt" id="oQR"><span class="ic">📱</span><span><b>Código QR</b><small>El otro móvil lo escanea, ve el informe y puede guardarlo en PDF</small></span></button>
   <button class="btn" id="oCancel">Cancelar</button>
 </div></div>
+<div class="mun" id="mMun" role="dialog" aria-label="Buscar término municipal">
+  <div class="munTop"><button class="iconbtn" id="munX" aria-label="Cerrar buscador">←</button><input id="munBus" type="text" placeholder="Buscar término municipal…" aria-label="Buscar término municipal" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"></div>
+  <div id="munRes"></div>
+</div>
 <div class="full" id="mQR">
   <b style="font-size:18px">Escanea este código con el otro móvil</b>
   <p>Apunta con la cámara y pulsa el enlace: verá el informe y podrá guardarlo en PDF. No necesita tener la app.</p>
@@ -106,26 +110,41 @@ $('#list').onclick=e=>{
 };
 
 /* ================= FORMULARIO ================= */
-/* ---- Términos municipales: los de Salamanca más los que añada el usuario ---- */
+/* ---- Términos municipales: buscador con los de Salamanca más los que añada el usuario ---- */
 const KEY_MUN='informesLobo_terminos';
 const munMios=()=>{try{const a=JSON.parse(localStorage.getItem(KEY_MUN));return Array.isArray(a)?a:[]}catch(e){return[]}};
-const munGuarda=a=>{try{localStorage.setItem(KEY_MUN,JSON.stringify(a))}catch(e){alert('No se pudo guardar en la lista (memoria llena).')}$('#munSel').innerHTML=munOpciones();$('#munLista').innerHTML=munDatos()};
-const munDatos=()=>[...munMios(),...MUNICIPIOS].map(m=>`<option value="${esc(m)}"></option>`).join('');
-function munOpciones(){
-  const op=(v,t)=>`<option value="${esc(v)}">${esc(t)}</option>`,grupo=(t,o)=>o.length?`<optgroup label="${t}">${o.join('')}</optgroup>`:'',mios=munMios(),L={};
-  for(const m of MUNICIPIOS){const t=m.replace(/^(El|La|Los|Las) (.+)/,'$2, $1');(L[t[0].normalize('NFD')[0]]??=[]).push(op('='+m,t))}
-  return'<option value="">▼</option>'+op('+','➕ Añadir otro…')+grupo('Añadidos por mí',mios.map(m=>op('='+m,m)))
-    +Object.entries(L).map(([l,o])=>grupo(l,o)).join('')+grupo('Quitar de mis añadidos',mios.map(m=>op('-'+m,'✕ '+m)));
+const munGuarda=a=>{try{localStorage.setItem(KEY_MUN,JSON.stringify(a));return true}catch(e){alert('No se pudo guardar en la lista (memoria llena).');return false}};
+const llano=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); // sin tildes ni mayúsculas
+const sinArt=m=>m.replace(/^(El|La|Los|Las) (.+)/,'$2, $1');
+function munPinta(){
+  const txt=$('#munBus').value.replace(/\s+/g,' ').trim(),q=llano(txt),pal=q.split(' '),mios=munMios();
+  const fila=(m,mio)=>`<div class="munFila"><button type="button" data-mun="${esc(m)}">${esc(q?m:sinArt(m))}</button>${mio?`<button type="button" data-mundel="${esc(m)}" aria-label="Quitar ${esc(m)} de la lista">✕</button>`:''}</div>`;
+  let h='';
+  if(!q){
+    if(mios.length)h+='<h3>Añadidos por mí</h3>'+mios.map(m=>fila(m,1)).join('');
+    let l='';for(const m of MUNICIPIOS){const i=sinArt(m)[0].normalize('NFD')[0];if(i!==l)h+=`<h3>${l=i}</h3>`;h+=fila(m)}
+  }else{
+    // Primero los que empiezan por lo escrito, luego los que tienen una palabra que empieza así, luego el resto
+    const orden=m=>{const n=llano(m);return n.startsWith(q)||llano(sinArt(m)).startsWith(q)?0:(' '+n).includes(' '+q)?1:2};
+    const r=[...mios.map(m=>[m,1]),...MUNICIPIOS.map(m=>[m,0])].filter(([m])=>{const n=llano(m);return pal.every(p=>n.includes(p))}).map(x=>[...x,orden(x[0])]).sort((a,b)=>a[2]-b[2]);
+    h=r.map(([m,mio])=>fila(m,mio)).join('')||'<p class="empty">No está en la lista.</p>';
+    if(!r.some(([m])=>llano(m)===q||llano(m.replace(/^(El|La|Los|Las) /,''))===q))h+=`<div class="munFila"><button type="button" data-munadd="${esc(txt)}">➕ Añadir «${esc(txt)}»</button></div>`;
+  }
+  $('#munRes').innerHTML=h;
 }
-function munElige(v){
-  const m=v.slice(1),mios=munMios();
-  if(v[0]==='=')pon('termino',m);
-  else if(v[0]==='-'){if(confirm(`¿Quitar «${m}» de la lista?`))munGuarda(mios.filter(x=>x!==m))}
-  else{const igual=(a,b)=>a.localeCompare(b,'es',{sensitivity:'base'})===0,ya=x=>[...mios,...MUNICIPIOS].find(y=>igual(x,y)),act=(cur.data.termino||'').trim();
-    const n=(prompt('Nombre del término municipal que quieres añadir a la lista:',ya(act)?'':act)||'').replace(/\s+/g,' ').trim();if(!n)return;
-    const e=ya(n);if(!e)munGuarda([...mios,n].sort((a,b)=>a.localeCompare(b,'es')));
-    pon('termino',e||n);toast(e?'Ya estaba en la lista':'Añadido a la lista')}
-}
+// El paso extra en el historial hace que el botón «atrás» del móvil cierre el buscador y no el informe
+function munAbre(){$('#munBus').value='';munPinta();$('#mMun').classList.add('on');$('#munRes').scrollTop=0;$('#munBus').focus();history.pushState({mun:1},'')}
+const munCierra=()=>{if(!$('#mMun').classList.contains('on'))return;$('#mMun').classList.remove('on');$('#munBus').blur();history.back()};
+addEventListener('popstate',()=>$('#mMun').classList.remove('on'));
+$('#munBus').oninput=()=>{munPinta();$('#munRes').scrollTop=0};
+$('#munBus').onkeydown=e=>{if(e.key==='Escape')munCierra();else if(e.key==='Enter'){const b=document.querySelectorAll('#munRes [data-mun]');if(b.length===1)b[0].click();else $('#munBus').blur()}};
+$('#munX').onclick=munCierra;
+$('#munRes').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const{mun,mundel,munadd}=b.dataset;
+  if(mundel){if(confirm(`¿Quitar «${mundel}» de la lista?`)){munGuarda(munMios().filter(x=>x!==mundel));munPinta()}return}
+  if(munadd&&munGuarda([...munMios(),munadd].sort((a,b)=>a.localeCompare(b,'es'))))toast('Añadido a la lista');
+  pon('termino',mun||munadd);munCierra();
+};
 
 const GPS_TXT='📍 Tomar coordenadas con el GPS';
 function campo(f,d){
@@ -135,7 +154,7 @@ function campo(f,d){
   if(f.t==='area')return`<div class="${c}">${lab}<textarea id="${id}" name="${f.k}" autocapitalize="sentences">${v}</textarea></div>`;
   if(f.t==='mes')return`<div class="${c}">${lab}<select id="${id}" name="${f.k}">${MESES.map(m=>`<option ${d[f.k]===m?'selected':''}>${m}</option>`).join('')}</select></div>`;
   const inp=`<input id="${id}" name="${f.k}" type="${f.t||'text'}" value="${v}" ${f.im?`inputmode="${f.im}"`:''} autocapitalize="${f.cap||'sentences'}">`;
-  if(f.mun)return`<div class="${c}">${lab}<div class="row">${inp.replace('<input','<input list="munLista"')}<select class="pick" id="munSel" aria-label="Elegir ${f.l}">${munOpciones()}</select></div><datalist id="munLista">${munDatos()}</datalist></div>`;
+  if(f.mun)return`<div class="${c}">${lab}<div class="row">${inp}<button type="button" class="pick" data-munabre="1" aria-label="Buscar ${f.l}">🔍</button></div></div>`;
   if(f.opts)return`<div class="${c}">${lab}<div class="row">${inp}<select class="pick" data-pick="${f.k}" aria-label="Elegir ${f.l}"><option value="">▼</option>${f.opts.map(o=>`<option>${o}</option>`).join('')}</select></div></div>`;
   if(f.t==='time')return`<div class="${c}">${lab}<div class="row">${inp}<button type="button" class="now" data-now="${f.k}" data-dk="${f.dk}">Ahora</button></div></div>`;
   return`<div class="${c}">${lab}${inp}</div>`;
@@ -154,11 +173,12 @@ function marca(){
 }
 const pon=(k,v)=>{const e=$('#f_'+k);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
 $('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=el.value;dirty=true;if(/^g\d\d$/.test(el.name))marca();if(el.name==='huso')cambiaHuso()});
-$('#frm').addEventListener('change',e=>{const p=e.target;if(p.id==='munSel'&&p.value){const v=p.value;p.value='';munElige(v);return}if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
+$('#frm').addEventListener('change',e=>{const p=e.target;if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
 $('#frm').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr,gps}=b.dataset;
+  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr,gps,munabre}=b.dataset;
   if(k){const f=FIELDS.find(f=>f.k===k);if(f.t==='one'){if(d[k]===+i)delete d[k];else d[k]=+i}else d[k]=(d[k]||0)^(1<<i);dirty=true;marca()}
   else if(now){const n=new Date();pon(now,`${pad(n.getHours())}:${pad(n.getMinutes())}`);pon(dk,today())}
+  else if(munabre)munAbre();
   else if(gps)tomaGPS(b);
   else if(clr&&d[clr]){delete d[clr];dirty=true;pintaFirmas()}
 });
