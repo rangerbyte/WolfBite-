@@ -1,6 +1,6 @@
 /* Informe Lobo: definición del impreso, dibujo, PDF y paquete del QR.
    Lo usan index.html (la app) y parte.html (lo que ve quien escanea el QR). */
-const APP_VER='V.1.3';
+const APP_VER='V.1.4';
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const PROVINCIAS=['Ávila','Burgos','León','Palencia','Salamanca','Segovia','Soria','Valladolid','Zamora'];
 
@@ -86,6 +86,8 @@ const FIELDS=FORM.flatMap(s=>s.table?ROWS.slice(1).flatMap((_,r)=>COLS.map((c,i)
 /* ================= UTILIDADES ================= */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// «EAM» (n.º de agente) siempre en mayúsculas, suelto o seguido de números: eam0248 → EAM0248
+const eam=s=>typeof s==='string'?s.replace(/(?<![\p{L}\d])eam(?!\p{L})/giu,'EAM'):s;
 const pad=n=>String(n).padStart(2,'0');
 const fmtDate=v=>{if(!v)return'';const[y,m,d]=String(v).split('-');return`${d}/${m}/${y}`};
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2200)}
@@ -107,7 +109,7 @@ const PW=1654,PH=2339,INK='#0b2a8a';
 const HW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
 const WIN={'€':128,'…':133,'‘':145,'’':146,'“':147,'”':148,'•':149,'–':150,'—':151};
 // Deja solo los caracteres que existen en la letra del PDF
-const limpia=s=>[...String(s??'').normalize('NFC')].map(c=>c==='\n'||WIN[c]||(c>=' '&&c<='~')||(c>='\xa0'&&c<='ÿ')?c:c==='\t'||c==='\r'?' ':(c.normalize('NFD')[0]>' '&&c.normalize('NFD')[0]<='~'?c.normalize('NFD')[0]:'')).join('');
+const limpia=s=>[...eam(String(s??'')).normalize('NFC')].map(c=>c==='\n'||WIN[c]||(c>=' '&&c<='~')||(c>='\xa0'&&c<='ÿ')?c:c==='\t'||c==='\r'?' ':(c.normalize('NFD')[0]>' '&&c.normalize('NFD')[0]<='~'?c.normalize('NFD')[0]:'')).join('');
 const anchoC=c=>{if(c==='í'||c==='ì'||c==='ï'||c==='î')return 278;const n=(c>'~'?c.normalize('NFD')[0]:c).charCodeAt(0);
   return HW[n-32]??({'º':365,'ª':370,'¿':611,'¡':333,'·':278,'°':400,'—':1000,'…':1000,'‘':222,'’':222,'“':333,'”':333,'•':350}[c]||584)};
 const ancho=(s,size)=>{let w=0;for(const c of s)w+=anchoC(c);return w*size/1000};

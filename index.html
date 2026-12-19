@@ -149,7 +149,7 @@ $('#munRes').onclick=e=>{
 const GPS_TXT='📍 Tomar coordenadas con el GPS';
 function campo(f,d){
   if(f.gps)return`<div class="fld"><button type="button" class="gps" data-gps="1">${GPS_TXT}</button><p class="gpsinfo" id="gpsInfo" role="status"></p></div>`+campo({...f,gps:0},d);
-  const v=esc(d[f.k]),id='f_'+f.k,c=`fld ${f.w||''}`,lab=`<label for="${id}">${f.l}</label>`;
+  const v=esc(eam(d[f.k])),id='f_'+f.k,c=`fld ${f.w||''}`,lab=`<label for="${id}">${f.l}</label>`;
   if(f.o)return`<div class="fld" role="group" aria-label="${f.l}"><span class="lb">${f.l}</span><div class="ops">${f.o.map(([t],i)=>`<button type="button" data-k="${f.k}" data-i="${i}">${t}</button>`).join('')}</div></div>`;
   if(f.t==='area')return`<div class="${c}">${lab}<textarea id="${id}" name="${f.k}" autocapitalize="sentences">${v}</textarea></div>`;
   if(f.t==='mes')return`<div class="${c}">${lab}<select id="${id}" name="${f.k}">${MESES.map(m=>`<option ${d[f.k]===m?'selected':''}>${m}</option>`).join('')}</select></div>`;
@@ -172,8 +172,8 @@ function marca(){
   for(const s of document.querySelectorAll('[data-res]')){const r=s.dataset.res;s.textContent=[cur.data[`g${r}1`],cur.data[`g${r}0`]].filter(Boolean).join(' ')}
 }
 const pon=(k,v)=>{const e=$('#f_'+k);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};
-$('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=el.value;dirty=true;if(/^g\d\d$/.test(el.name))marca();if(el.name==='huso')cambiaHuso()});
-$('#frm').addEventListener('change',e=>{const p=e.target;if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
+$('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=eam(el.value);dirty=true;if(/^g\d\d$/.test(el.name))marca();if(el.name==='huso')cambiaHuso()});
+$('#frm').addEventListener('change',e=>{const p=e.target;if(p.name&&p.value!==eam(p.value))p.value=eam(p.value);if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
 $('#frm').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr,gps,munabre}=b.dataset;
   if(k){const f=FIELDS.find(f=>f.k===k);if(f.t==='one'){if(d[k]===+i)delete d[k];else d[k]=+i}else d[k]=(d[k]||0)^(1<<i);dirty=true;marca()}
