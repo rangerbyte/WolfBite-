@@ -45,6 +45,14 @@
   <div class="munTop"><button class="iconbtn" id="munX" aria-label="Cerrar buscador">←</button><input id="munBus" type="text" placeholder="Buscar término municipal…" aria-label="Buscar término municipal" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"></div>
   <div id="munRes"></div>
 </div>
+<div class="mun cro" id="mCro" role="dialog" aria-label="Leer crotal de una foto">
+  <div class="munTop"><button class="iconbtn" id="croX" aria-label="Cerrar">←</button><h2>Leer crotal</h2><button class="iconbtn giro" id="croGira">⟳ Girar</button></div>
+  <div class="croFoto"><canvas id="croCv" aria-label="Foto del crotal: rodea el número con el dedo"></canvas></div>
+  <div class="croPie"><p id="croInfo" role="status"></p><label for="croNum">Número de crotal</label>
+    <input id="croNum" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div class="row"><button class="btn" id="croOtra">📷 Otra foto</button><button class="btn p" id="croOk">Añadir</button></div></div>
+</div>
+<input type="file" id="croFile" accept="image/*" capture="environment" hidden>
 <div class="full" id="mQR">
   <b style="font-size:18px">Escanea este código con el otro móvil</b>
   <p>Apunta con la cámara y pulsa el enlace: verá el informe y podrá guardarlo en PDF. No necesita tener la app.</p>
@@ -60,6 +68,7 @@
 <script src="comun.js"></script>
 <script src="qr.js"></script>
 <script src="municipios.js"></script>
+<script src="crotal.js"></script>
 <script>
 /* ================= ALMACENAMIENTO ================= */
 const KEY='informesLobo_v1'; // no cambiar: aquí están los informes guardados
@@ -155,6 +164,7 @@ function campo(f,d){
   if(f.t==='mes')return`<div class="${c}">${lab}<select id="${id}" name="${f.k}">${MESES.map(m=>`<option ${d[f.k]===m?'selected':''}>${m}</option>`).join('')}</select></div>`;
   const inp=`<input id="${id}" name="${f.k}" type="${f.t||'text'}" value="${v}" ${f.im?`inputmode="${f.im}"`:''} autocapitalize="${f.cap||'sentences'}">`;
   if(f.mun)return`<div class="${c}">${lab}<div class="row">${inp}<button type="button" class="pick" data-munabre="1" aria-label="Buscar ${f.l}">🔍</button></div></div>`;
+  if(f.foto)return`<div class="${c}">${lab}<div class="row">${inp}<button type="button" class="pick" data-foto="${f.k}" aria-label="Leer el crotal con una foto">📷</button></div></div>`;
   if(f.opts)return`<div class="${c}">${lab}<div class="row">${inp}<select class="pick" data-pick="${f.k}" aria-label="Elegir ${f.l}"><option value="">▼</option>${f.opts.map(o=>`<option>${o}</option>`).join('')}</select></div></div>`;
   if(f.t==='time')return`<div class="${c}">${lab}<div class="row">${inp}<button type="button" class="now" data-now="${f.k}" data-dk="${f.dk}">Ahora</button></div></div>`;
   return`<div class="${c}">${lab}${inp}</div>`;
@@ -162,7 +172,7 @@ function campo(f,d){
 function buildForm(){
   const d=cur.data;
   $('#frm').innerHTML=FORM.map(s=>`<fieldset>${s.t?`<legend>${s.t}</legend>`:''}`+(s.table?ROWS.slice(1).map((_,r)=>
-    `<details ${r===0||COLS.some((c,i)=>d[`g${r}${i}`])?'open':''}><summary>Fila ${r+1} <span data-res="${r}"></span></summary><div class="grid">${COLS.map((c,i)=>campo({k:`g${r}${i}`,l:c[0],w:c[3],opts:i?null:GANADO},d)).join('')}</div></details>`).join('')
+    `<details ${r===0||COLS.some((c,i)=>d[`g${r}${i}`])?'open':''}><summary>Fila ${r+1} <span data-res="${r}"></span></summary><div class="grid">${COLS.map((c,i)=>campo({k:`g${r}${i}`,l:c[0],w:c[3],opts:i?null:GANADO,foto:i===2},d)).join('')}</div></details>`).join('')
     :`<div class="grid">${s.f.filter(f=>f.fdo==null).map(f=>campo(f,d)).join('')}</div>`)+'</fieldset>').join('')
     +`<fieldset><legend>Firmas · El personal de la Consejería</legend><div class="grid">${SIGS.map(([k,l,n])=>`<div class="sig fld"><div class="lbl"><span>${l}</span><button type="button" data-clr="${k}">Borrar firma</button></div><canvas data-sig="${k}" aria-label="${l}: firmar con el dedo"></canvas></div>${campo(FIELDS.find(f=>f.k===n),d)}`).join('')}</div></fieldset>`;
   marca();document.querySelectorAll('canvas[data-sig]').forEach(initFirma);
@@ -175,10 +185,11 @@ const pon=(k,v)=>{const e=$('#f_'+k);e.value=v;e.dispatchEvent(new Event('input'
 $('#frm').addEventListener('input',e=>{const el=e.target;if(!el.name)return;cur.data[el.name]=eam(el.value);dirty=true;if(/^g\d\d$/.test(el.name))marca();if(el.name==='huso')cambiaHuso()});
 $('#frm').addEventListener('change',e=>{const p=e.target;if(p.name&&p.value!==eam(p.value))p.value=eam(p.value);if(p.dataset.pick&&p.value){pon(p.dataset.pick,p.value);p.value=''}});
 $('#frm').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr,gps,munabre}=b.dataset;
+  const b=e.target.closest('button');if(!b)return;const d=cur.data,{k,i,now,dk,clr,gps,munabre,foto}=b.dataset;
   if(k){const f=FIELDS.find(f=>f.k===k);if(f.t==='one'){if(d[k]===+i)delete d[k];else d[k]=+i}else d[k]=(d[k]||0)^(1<<i);dirty=true;marca()}
   else if(now){const n=new Date();pon(now,`${pad(n.getHours())}:${pad(n.getMinutes())}`);pon(dk,today())}
   else if(munabre)munAbre();
+  else if(foto)crotalFoto(foto);
   else if(gps)tomaGPS(b);
   else if(clr&&d[clr]){delete d[clr];dirty=true;pintaFirmas()}
 });
@@ -272,7 +283,7 @@ $('#qrClose').onclick=()=>{$('#mQR').classList.remove('on');bloqueo?.release();b
 $('#ver').innerHTML=`Informe Lobo · ${APP_VER}<br>Creado por el Agente Medioambiental JCYL EAM0248`;
 if(location.hash)history.replaceState(null,'',location.pathname);
 route();
-if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker'in navigator&&location.protocol.startsWith('http')){navigator.serviceWorker.register('sw.js').catch(()=>{});setTimeout(()=>guardaLector().catch(()=>{}),3000)}
 </script>
 </body>
 </html>
